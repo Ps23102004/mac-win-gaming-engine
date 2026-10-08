@@ -29,6 +29,9 @@ struct RunnerBuild: Sendable, Equatable, Identifiable {
     let patchedNtdll: [WineArch: String]
 
     var tools: [CompatTool] = []
+    // A free WineHQ engine NotProton downloads itself rather than a CrossOver
+    // install. It has no license to check.
+    var isFree = false
 
     var id: String { flavor.map { "\(bundleVersion)-\($0)" } ?? bundleVersion }
 
@@ -195,6 +198,21 @@ enum SupportedRunners {
                 CompatTool(name: "notproton-fex-41069", flavor: .fex, display: "CrossOver 2026 10 06-ARM64 - FEX"),
                 CompatTool(name: "notproton-fex-rosetta-41069", flavor: .rosetta, display: "CrossOver 2026 10 06-ARM64 - Rosetta"),
             ]
+        ),
+        RunnerBuild(
+            bundleVersion: "winehq-11.15",
+            releaseVersion: "WineHQ 11.15",
+            flavor: nil,
+            loaderSHA256: "8aa25e55f28a0634a7df04c02dd719d4bc20de645cf42b9ba7d0e3b7d8f66a80",
+            cleanNtdll: [
+                .x86_64Windows: "682181234a55f5b7eed5b2ffa691fbdef1b488734337ef67ea7b5ce17adf43a2",
+                .i386Windows: "49396e7ad804a5345b1b968d02fdb6697ddbb7428e61e20e62806c50c37589d1",
+            ],
+            patchedNtdll: [
+                .x86_64Windows: "08a825e8236e79c909fae3934ca5e8a195a344d06f8affb6e13cdf1bd9ffa783",
+                .i386Windows: "88f9a1d16dd7127100eab902156390ec2a5ec67770cfddd3fd3f1237c9965309",
+            ],
+            isFree: true
         ),
     ]
 

@@ -536,6 +536,20 @@ struct StatusView: View {
                 tone: .bad
             )
         }
+        if !status.freeEngineInstalled {
+            StatusRow(
+                title: "Free Wine Engine",
+                value: "\(FreeEngine.current.bundleName.replacingOccurrences(of: ".app", with: "")) with "
+                    + "\(FreeEngine.current.renderer.name), no CrossOver needed.",
+                tone: .neutral,
+                action: StatusAction(
+                    label: "Download & Set Up",
+                    isProminent: rows.isEmpty,
+                    help: "Download WineHQ and set the compatibility tool up from it.",
+                    isEnabled: status.isIdle
+                ) { Task { await status.installFreeEngine() } }
+            )
+        }
         let tools = SupportedRunners.tools(for: snapshot.installedRunners)
         ForEach(rows) { row in
             StatusRow(

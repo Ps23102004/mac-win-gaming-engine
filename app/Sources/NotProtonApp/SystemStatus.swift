@@ -29,7 +29,7 @@ struct StatusSnapshot: Sendable {
     static func capture(bundledVersion: String) -> StatusSnapshot {
         let installs = CrossOverSource.discover()
         var licenses: [String: CrossOverLicense.Status] = [:]
-        for install in installs where install.isUsable {
+        for install in installs where install.isUsable && !install.isFree {
             licenses[install.id] = CrossOverLicense.check(crossOverRoot: install.crossOverRoot)
         }
 
@@ -169,7 +169,7 @@ final class SystemStatus {
     var setupSource: CrossOverInstall? { repairSource ?? usableCrossOver }
 
     func checkLicense(for chosen: CrossOverInstall? = nil) async -> CrossOverLicense.Status? {
-        guard let install = chosen ?? usableCrossOver else { return nil }
+        guard let install = chosen ?? usableCrossOver, !install.isFree else { return nil }
         let status = await Task.detached(priority: .userInitiated) {
             CrossOverLicense.check(crossOverRoot: install.crossOverRoot)
         }.value
@@ -341,7 +341,7 @@ final class SystemStatus {
 
     private func setUpRunner(from install: CrossOverInstall?, replacingExisting: Bool = false) async {
         guard let install else {
-            setFailure("No supported copy of CrossOver found.")
+            setFailure("No supported Wine engine found. Download the free WineHQ engine first.")
             AppLog.note("run refused: no supported CrossOver")
             outcome = nil
             return
@@ -357,6 +357,23 @@ final class SystemStatus {
                 }
             }.value
 
+            return runnerOutcome(result)
+        }
+    }
+
+    var freeEngineInstalled: Bool {
+        snapshot?.crossOver.contains { $0.isFree && FreeEngine.hasRenderer(root: $0.crossOverRoot) } ?? false
+    }
+
+    // Downloads the free WineHQ engine and sets the compatibility tool up from it,
+    // so no CrossOver install or license is needed.
+    func installFreeEngine() async {
+        guard isIdle else { return }
+        await perform(from: FreeEngine.step) { progress in
+            let install = try await FreeEngine.install { progress($0.label) }
+            let result = try await Task.detached(priority: .userInitiated) {
+                try RunnerSetup.run(from: install, replacingExisting: true) { progress($0.label) }
+            }.value
             return runnerOutcome(result)
         }
     }
@@ -418,7 +435,7 @@ final class SystemStatus {
                  license: install.map { CrossOverLicense.check(crossOverRoot: $0.crossOverRoot) })
             }.value
 
-            if let install, state.license?.licensed == true, state.runner == .none {
+            if let install, install.isFree || state.license?.licensed == true, state.runner == .none {
                 progress("Setting up compatibility tool")
                 // A tool that came up is the expected case and goes unsaid. Failure
                 // throws, and an unactivated CrossOver is reported below.
