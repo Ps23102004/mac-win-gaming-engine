@@ -44,6 +44,17 @@ fi
 # Many newer games refuse to start without AVX; Rosetta can advertise it. The
 # per-game toggle writes 0 to turn it off.
 export ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}"
+# Free WineHQ engine: DXMT by default. The Graphics setting "D3DMetal" switches to
+# the user-imported D3DMetal variant, when it has been built. Apple's files live only
+# in that private runner copy, never in the app or any download.
+np_backend=dxmt
+case "$np_build" in winehq-*)
+  np_d3dm="$np_support/runners/d3dmetal-$np_build/CrossOver"
+  if [ "${CX_GRAPHICS_BACKEND:-}" = d3dmetal ] && [ -d "$np_d3dm/lib/external/D3DMetal.framework" ]; then
+    CX_ROOT="$np_d3dm"; export CX_ROOT
+    np_backend=d3dmetal
+  fi ;;
+esac
 
 wine_unix="$CX_ROOT/lib/wine/aarch64-unix"
 WINELOADER="$wine_unix/wine.app/Contents/MacOS/wine"
@@ -1102,7 +1113,13 @@ if [ -d "$bridge_src" ] && [ -n "$WINEPREFIX" ]; then
   install_runner_builtins
   export WINEDLLPATH="$prefix_steam:$WINEDLLPATH"
   # If the same DLL appears twice in WINEDLLOVERRIDES, the last entry wins.
-  export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"
+  nv=d
+if [ "$np_backend" = d3dmetal ]; then
+  export D3DM_MTL4="${D3DM_MTL4:-1}" D3DM_SUPPORT_DXR="${D3DM_SUPPORT_DXR:-1}"
+  [ "${D3DM_ENABLE_METALFX:-}" = 1 ] && nv=n,b
+  ovr="nvapi64,nvngx=$nv;"
+fi
+export WINEDLLOVERRIDES="${ovr:-}${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"
   native_client="$STEAM_COMPAT_CLIENT_INSTALL_PATH"
   if [ -z "$native_client" ]; then
     native_client="$HOME/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS"
