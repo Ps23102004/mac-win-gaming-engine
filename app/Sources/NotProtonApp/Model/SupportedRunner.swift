@@ -71,11 +71,13 @@ enum SupportedRunners {
 
     // First entry is what windows-only games get when Steam has no mapping.
     static let toolPreference = [
-        legacyToolName, "notproton-fex", "notproton-fex-rosetta", "notproton-preview",
+        freeToolName, legacyToolName, "notproton-fex", "notproton-fex-rosetta", "notproton-preview",
         "notproton-fex-41069", "notproton-fex-rosetta-41069", "notproton-preview-41069", "notproton-26.3",
     ]
 
     static let legacyToolName = "notproton"
+
+    static let freeToolName = "notproton-free"
 
     // The only builds that can own the 'notproton' tool name.
     static let legacyHolders = ["27.0.0.40921-fex", "27.0.0.40921", "27.0.0.41069-fex", "27.0.0.41069"]
@@ -212,6 +214,8 @@ enum SupportedRunners {
                 .x86_64Windows: "08a825e8236e79c909fae3934ca5e8a195a344d06f8affb6e13cdf1bd9ffa783",
                 .i386Windows: "88f9a1d16dd7127100eab902156390ec2a5ec67770cfddd3fd3f1237c9965309",
             ],
+            // Version-free name so per-game mappings survive engine updates.
+            tools: [CompatTool(name: freeToolName, flavor: .rosetta, display: "Free Wine (WineHQ + DXMT)")],
             isFree: true
         ),
     ]

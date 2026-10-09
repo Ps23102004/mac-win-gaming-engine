@@ -41,6 +41,9 @@ export CX_ROOT
 if [ -f "$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib" ]; then
   export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib"
 fi
+# Many newer games refuse to start without AVX; Rosetta can advertise it. The
+# per-game toggle writes 0 to turn it off.
+export ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}"
 
 wine_unix="$CX_ROOT/lib/wine/aarch64-unix"
 WINELOADER="$wine_unix/wine.app/Contents/MacOS/wine"
@@ -196,6 +199,12 @@ refuse_other_build() {
   else
     last_wine_build
   fi
+  # Free engine updates keep the prefix; wineboot refreshes it on its own.
+  case "$had_build:$np_build" in
+    winehq-*:winehq-*)
+      [ "$had_build" = "$np_build" ] || echo "=== free engine $had_build -> $np_build, prefix kept ===" >> "$log" 2>&1 || true
+      return 0 ;;
+  esac
   if [ -n "$had_build" ] && [ "$had_build" != "$np_build" ]; then
     echo "=== prefix was last run by build $had_build and this compatibility tool runs $np_build, rebuild the prefix in NotProton ===" >> "$log" 2>&1 || true
     had_display=$(alert_safe "${had_display:-CrossOver build $had_build}")
@@ -1370,6 +1379,7 @@ terminate() {
   echo "=== termination signal received, killing wine prefix ===" >> "$log" 2>&1 || true
   kill_wine_prefix
   [ -n "$open_pid" ] && kill "$open_pid" 2>/dev/null || true
+  exit 143
 }
 trap terminate TERM INT HUP
 
@@ -1379,8 +1389,12 @@ if [ -n "$STEAM_DYLD_INSERT_LIBRARIES" ]; then
 else
   echo "=== client staged no overlay renderer, overlay disabled ===" >> "$log" 2>&1 || true
 fi
+# Keep DXMT's compiled shaders per game, outside the prefix, so they survive
+# prefix rebuilds and the second launch does not stutter.
+export DXMT_SHADER_CACHE_PATH="${DXMT_SHADER_CACHE_PATH:-$STEAM_COMPAT_DATA_PATH/shadercache}"
+mkdir -p "$DXMT_SHADER_CACHE_PATH" 2>/dev/null || true
 set -- --args "$shim_exe" "$@"
-for name in $(env | sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|Steam[A-Za-z0-9]*|(CX_GRAPHICS|D3DM_|DXMT_|DXVK_|MTL_|ROSETTA_)[A-Z0-9_]*)=.*/\1/p'); do
+for name in $(env | sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|Steam[A-Za-z0-9]*|(CX_GRAPHICS|D3DM_|DXMT_|DXVK_|MTL_|ROSETTA_|WINE_|SDL_)[A-Z0-9_]*)=.*/\1/p'); do
   eval "value=\$$name"
   # shellcheck disable=SC2154 # eval assigns value on the line above
   set -- --env "$name=$value" "$@"

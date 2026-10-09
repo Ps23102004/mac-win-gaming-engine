@@ -378,6 +378,24 @@ final class SystemStatus {
         }
     }
 
+    // One click: free engine, Steam integration, compatibility tool, Valve
+    // components, then Steam is reopened. The dylib makes the free tool the
+    // Steam Play default for every Windows title on Steam's next start.
+    func setUpEverything() async {
+        guard canInstall else { return }
+        let wasRunning = SteamBundle.isRunning
+        if !freeEngineInstalled {
+            await installFreeEngine()
+            guard failure == nil else { return }
+        }
+        await installIntoSteam()
+        guard failure == nil else { return }
+        if wasRunning || !SteamBundle.isRunning {
+            NSWorkspace.shared.open(SupportPaths.Steam.app)
+        }
+        outcome = "All set. Steam is starting; Windows games now show Install and Play."
+    }
+
     func fetchValveBinaries() async {
         guard canInstall else { return }
         await perform(from: ValveFetcher.Phase.verifying.label) { progress in

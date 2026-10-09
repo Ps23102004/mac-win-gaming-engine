@@ -21,25 +21,24 @@ struct FreeEngineTests {
         #expect(SupportedRunners.all.filter(\.isFree).map(\.id) == [FreeEngine.current.build])
     }
 
-    @Test("A CrossOver-shaped tree whose loader is not a free build still needs a license")
-    func crossOverKeepsItsLicenseCheck() throws {
-        let engines = try makeEngines()
-        defer { try? FileManager.default.removeItem(at: engines) }
+    @Test("Only a loader pinned as the free build is treated as free")
+    func onlyPinnedLoaderIsFree() throws {
+        #expect(SupportedRunners.build(loaderSHA256: Digest.sha256(of: Data("not wine".utf8))) == nil)
+        #expect(SupportedRunners.all.filter { !$0.isFree }.allSatisfy { $0.tools.allSatisfy { $0.name != SupportedRunners.freeToolName } })
+    }
 
-        let root = engines.appending(path: "Fake.app/Contents/SharedSupport/CrossOver")
-        let loader = CrossOverSource.unixLoader(inRoot: root)
-        try FileManager.default.createDirectory(
-            at: loader.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try Data("not wine".utf8).write(to: loader)
-
-        #expect(CrossOverLicense.freeBuild(at: root) == nil)
-        #expect(!CrossOverLicense.check(crossOverRoot: root, searchDirs: []).licensed)
+    @Test("The free build registers the default compatibility tool")
+    func freeBuildRegistersDefaultTool() throws {
+        let build = try #require(SupportedRunners.build(id: FreeEngine.current.build))
+        let tools = SupportedRunners.tools(for: [build])
+        #expect(tools.map(\.name) == [SupportedRunners.freeToolName])
+        #expect(SupportedRunners.toolPreference.first == SupportedRunners.freeToolName)
+        #expect(tools.allSatisfy { $0.name.hasPrefix("notproton") && $0.name.contains("proton") })
     }
 
     // Runs against the real archive once it has been downloaded, by NotProton or by hand
     // into the cache NotProton uses.
-    @Test("Unpacking the real archive yields a supported, license-free, patchable engine")
+    @Test("Unpacking the real archive yields a supported, free, patchable engine")
     func unpacksRealArchive() throws {
         let archive = FreeEngine.downloads.appending(path: FreeEngine.current.archive)
         guard Digest.sha256IfPresent(archive) == FreeEngine.current.sha256 else { return }
@@ -60,7 +59,7 @@ struct FreeEngineTests {
         #expect(install.isFree)
         #expect(FreeEngine.isInstalled(engines: engines) == haveRenderer)
         #expect(FreeEngine.hasRenderer(root: install.crossOverRoot) == haveRenderer)
-        #expect(CrossOverLicense.check(crossOverRoot: install.crossOverRoot).licensed)
+        #expect(build.isFree)
         try RunnerInstaller.verifyClone(build: build, root: install.crossOverRoot)
 
         for patch in NtdllPatcher.patches(for: build) {

@@ -812,6 +812,14 @@ void np_compat_register_crossover(void *compat_mgr) {
         NP_LOG("np_compat_register_crossover: registered %s (build %s) into manager 0x%llx",
                t->name, t->build, (unsigned long long)(uintptr_t)compat_mgr);
     }
+
+    // One-click setup: with no Steam Play default saved yet, make the preferred
+    // tool the default for every Windows title. A user's own choice is kept.
+    if (g_tool_count && g_chosen_tool && g_set_mapping && !np_compat_chosen_tool(compat_mgr, 0)) {
+        np_compat_map_tool(compat_mgr, 0, g_tools[0].name);
+        NP_LOG("np_compat_register_crossover: default tool for all titles set to %s",
+               g_tools[0].name);
+    }
 }
 
 const char *np_compat_fallback_tool_name(void) {

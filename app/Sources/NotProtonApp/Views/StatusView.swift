@@ -321,6 +321,10 @@ struct StatusView: View {
                 }
             }
 
+            Section("Play Windows Games") {
+                quickSetupRow(snapshot)
+            }
+
             Section("Steam") {
                 steamRow(snapshot.steam, payload: snapshot.payload)
                 if snapshot.steamRunning {
@@ -524,6 +528,30 @@ struct StatusView: View {
                 }
             }
         )
+    }
+
+    @ViewBuilder
+    private func quickSetupRow(_ snapshot: StatusSnapshot) -> some View {
+        if case .ready = snapshot.runner, status.freeEngineInstalled {
+            StatusRow(
+                title: "Ready",
+                value: "Open Steam, install any Windows game and press Play.",
+                tone: .ok
+            )
+        } else {
+            StatusRow(
+                title: "Set up everything",
+                value: "Downloads the free Wine engine, connects it to Steam and makes it the "
+                    + "default for Windows games. Steam restarts once.",
+                tone: .neutral,
+                action: StatusAction(
+                    label: "Set It Up",
+                    isProminent: true,
+                    help: "One-click setup with free components only.",
+                    isEnabled: status.canInstall
+                ) { Task { await status.setUpEverything() } }
+            )
+        }
     }
 
     @ViewBuilder
