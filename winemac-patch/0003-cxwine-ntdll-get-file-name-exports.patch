@@ -1,0 +1,105 @@
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index 35140d5..ded73d1 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -7418,3 +7418,87 @@ NTSTATUS WINAPI NtSetInformationObject( HANDLE handle, OBJECT_INFORMATION_CLASS
+     }
+     return status;
+ }
++
++
++/* NotProton: Wine 11 / Proton-compatible helpers exported to unix libraries
++ * (lsteamclient imports them). Written against this tree's own helpers. */
++
++/******************************************************************
++ *           ntdll_get_dos_file_name
++ */
++NTSTATUS ntdll_get_dos_file_name( const char *unix_name, WCHAR **dos, UINT disposition )
++{
++    WCHAR *buffer = NULL;
++    NTSTATUS status = unix_to_nt_file_name( unix_name, &buffer );
++
++    if (buffer)
++    {
++        /* \??\X:\path -> X:\path, \??\unix\... -> \\?\unix\... */
++        if (buffer[5] == ':') memmove( buffer, buffer + 4, (wcslen( buffer + 4 ) + 1) * sizeof(WCHAR) );
++        else buffer[1] = '\\';
++    }
++    *dos = buffer;
++    return status;
++}
++
++/******************************************************************
++ *           ntdll_get_unix_file_name
++ */
++NTSTATUS ntdll_get_unix_file_name( const WCHAR *dos, char **unix_name, UINT disposition )
++{
++    static const WCHAR prefixW[] = {'\\','?','?','\\',0};
++    static const WCHAR uncW[] = {'\\','?','?','\\','U','N','C',0};
++    UNICODE_STRING nt_name;
++    OBJECT_ATTRIBUTES attr;
++    char *buffer = NULL;
++    NTSTATUS status;
++    size_t len = wcslen( dos );
++    WCHAR *nt;
++
++    if (!(nt = malloc( (len + 8) * sizeof(WCHAR) ))) return STATUS_NO_MEMORY;
++    if (dos[0] == '\\' && dos[1] == '\\' && (dos[2] == '?' || dos[2] == '.') && dos[3] == '\\')
++    {
++        memcpy( nt, prefixW, 4 * sizeof(WCHAR) );               /* \\?\X: or \\.\X: */
++        memcpy( nt + 4, dos + 4, (len - 3) * sizeof(WCHAR) );
++    }
++    else if (dos[0] == '\\' && dos[1] == '\\')                    /* \\server\share */
++    {
++        memcpy( nt, uncW, 7 * sizeof(WCHAR) );
++        memcpy( nt + 7, dos + 1, len * sizeof(WCHAR) );
++    }
++    else if (dos[0] == '\\' && dos[1] == '?' && dos[2] == '?' && dos[3] == '\\')
++        memcpy( nt, dos, (len + 1) * sizeof(WCHAR) );             /* already NT */
++    else
++    {
++        memcpy( nt, prefixW, 4 * sizeof(WCHAR) );               /* X:\path */
++        memcpy( nt + 4, dos, (len + 1) * sizeof(WCHAR) );
++    }
++
++    nt_name.Buffer = nt;
++    nt_name.Length = wcslen( nt ) * sizeof(WCHAR);
++    nt_name.MaximumLength = nt_name.Length + sizeof(WCHAR);
++    InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++    status = nt_to_unix_file_name( &attr, &buffer, disposition );
++    free( nt );
++
++    if (!status || status == STATUS_NO_SUCH_FILE)
++    {
++        /* remove dosdevices prefix for z: drive if it points to the Unix root */
++        if (!strncmp( buffer, config_dir, strlen(config_dir) ) &&
++            !strncmp( buffer + strlen(config_dir), "/dosdevices/z:/", 15 ))
++        {
++            struct stat st1, st2;
++            BOOL is_root;
++            char *p = buffer + strlen(config_dir) + 14;
++            *p = 0;
++            is_root = !stat( buffer, &st1 ) && !stat( "/", &st2 ) &&
++                      st1.st_dev == st2.st_dev && st1.st_ino == st2.st_ino;
++            *p = '/';
++            if (is_root) memmove( buffer, p, strlen(p) + 1 );
++        }
++        *unix_name = buffer;
++    }
++    else free( buffer );
++
++    return status;
++}
+diff --git a/include/wine/unixlib.h b/include/wine/unixlib.h
+index 7d8b6c5..6de9e30 100644
+--- a/include/wine/unixlib.h
++++ b/include/wine/unixlib.h
+@@ -37,6 +37,8 @@ NTSYSAPI const char *ntdll_get_build_dir(void);
+ NTSYSAPI const char *ntdll_get_data_dir(void);
+ NTSYSAPI DWORD ntdll_umbstowcs( const char *src, DWORD srclen, WCHAR *dst, DWORD dstlen );
+ NTSYSAPI int ntdll_wcstoumbs( const WCHAR *src, DWORD srclen, char *dst, DWORD dstlen, BOOL strict );
++NTSYSAPI NTSTATUS ntdll_get_dos_file_name( const char *unix_name, WCHAR **dos, UINT disposition );
++NTSYSAPI NTSTATUS ntdll_get_unix_file_name( const WCHAR *dos, char **unix_name, UINT disposition );
+ NTSYSAPI int ntdll_wcsicmp( const WCHAR *str1, const WCHAR *str2 );
+ NTSYSAPI int ntdll_wcsnicmp( const WCHAR *str1, const WCHAR *str2, int n );
+ 
