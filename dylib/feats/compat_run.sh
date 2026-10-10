@@ -48,9 +48,16 @@ export ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}"
 # the user-imported D3DMetal variant, when it has been built. Apple's files live only
 # in that private runner copy, never in the app or any download.
 np_backend=dxmt
+# WineHQ names the Windows user after the Unix login (CrossOver hardcodes
+# "crossover"). Steam Cloud and the crossover->steamuser link both expect
+# "steamuser", so give WineHQ that name through the USER variable it reads first.
+case "$np_build" in winehq-*) USER=steamuser; export USER ;; esac
 case "$np_build" in winehq-*)
   np_d3dm="$np_support/runners/d3dmetal-$np_build/CrossOver"
-  if [ "${CX_GRAPHICS_BACKEND:-}" = d3dmetal ] && [ -d "$np_d3dm/lib/external/D3DMetal.framework" ]; then
+  # D3DMetal on stock WineHQ crashes in libsystem_pthread at startup (needs the
+  # Windows thread-state setup CrossOver's ntdll does). Opt-in only until a Wine
+  # with that support is pinned; every other choice stays on DXMT.
+  if [ "${NOTPROTON_ALLOW_D3DMETAL:-}" = 1 ] && [ "${CX_GRAPHICS_BACKEND:-}" = d3dmetal ] && [ -d "$np_d3dm/lib/external/D3DMetal.framework" ]; then
     CX_ROOT="$np_d3dm"; export CX_ROOT
     np_backend=d3dmetal
   fi ;;
@@ -117,6 +124,24 @@ app_id="$STEAM_COMPAT_APP_ID"
 case "$app_id" in ''|0) app_id="$SteamAppId" ;; esac
 case "$app_id" in ''|0) app_id=$(basename "$STEAM_COMPAT_DATA_PATH" 2>/dev/null) ;; esac
 case "$app_id" in ''|*[!0-9]*) app_id=0 ;; esac
+
+# Per-game profiles: KEY=VALUE lines in profiles/<appid>.env, then profiles/default.env.
+# A value already in the environment (Steam launch options) wins over the profile.
+apply_profile() {
+  [ -r "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key=${line%%=*}; val=${line#*=}
+    case "$key" in *[!A-Za-z0-9_]*|'') continue ;; esac
+    eval "cur=\${$key:-}"
+    # shellcheck disable=SC2154 # eval assigns cur on the line above
+    [ -n "$cur" ] && continue
+    export "$key=$val"
+    echo "profile: $key=$val (${1##*/})" >> "$log" 2>&1 || true
+  done < "$1"
+}
+apply_profile "$np_support/profiles/$app_id.env"
+apply_profile "$np_support/profiles/default.env"
 echo "app_id=$app_id (STEAM_COMPAT_APP_ID=$STEAM_COMPAT_APP_ID)" >> "$log" 2>&1 || true
 
 # Steam does not set SteamAppId or SteamGameId for helpers like the install-script
@@ -1417,6 +1442,7 @@ for name in $(env | sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|Steam[A-Za-z0-9]
   set -- --env "$name=$value" "$@"
 done
 set -- \
+  --env USER="$USER" \
   --env CX_ROOT="$CX_ROOT" \
   --env CX_HOME="$CX_HOME" \
   --env WINESERVER="$WINESERVER" \
