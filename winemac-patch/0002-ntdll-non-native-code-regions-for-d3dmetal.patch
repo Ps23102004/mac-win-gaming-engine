@@ -1,0 +1,84 @@
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 2b6dbf2..fe379c5 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -379,6 +379,39 @@ static void set_config_dir(void)
+     }
+ }
+ 
++#if defined(__APPLE__) && defined(__x86_64__)
++/* Rosetta "non-native code region" support for Apple's D3DMetal (libd3dshared).
++ * Ported from Apple's Game Porting Toolkit Wine (LGPL): D3DMetal needs to know where
++ * native Windows code lives so its Rosetta thread-state hooks work. Without this,
++ * D3DMetal faults inside libsystem_pthread at startup. Built into ntdll.so only. */
++static void *non_native_support_lib;
++static void (*register_non_native_code_region)( void *, void * );
++static _Bool (*supports_non_native_code_regions)( void );
++
++static void init_non_native_support(void)
++{
++    char path[PATH_MAX];
++    const char *env = getenv( "WINE_D3DSHARED_PATH" );
++
++    if (env && *env) snprintf( path, sizeof(path), "%s", env );
++    else snprintf( path, sizeof(path), "%s/../../external/libd3dshared.dylib", ntdll_dir );
++    if (access( path, R_OK )) return;
++    if (!(non_native_support_lib = dlopen( path, RTLD_LOCAL | RTLD_NOW ))) return;
++    register_non_native_code_region = dlsym( non_native_support_lib, "register_non_native_code_region" );
++    supports_non_native_code_regions = dlsym( non_native_support_lib, "supports_non_native_code_regions" );
++}
++
++void notify_pe_module_loaded( void *start, void *end )
++{
++    if (register_non_native_code_region && supports_non_native_code_regions &&
++        supports_non_native_code_regions())
++        register_non_native_code_region( start, end );
++}
++#else
++static void init_non_native_support(void) {}
++void notify_pe_module_loaded( void *start, void *end ) {}
++#endif
++
+ static void init_paths(void)
+ {
+     Dl_info info;
+@@ -2106,6 +2139,7 @@ DECLSPEC_EXPORT void __wine_main( int argc, char *argv[] )
+     main_argv = argv;
+ 
+     init_paths();
++    init_non_native_support();
+     if (!getenv( "WINELOADERNOEXEC" ) || argc <= 1) check_command_line( argc, argv );
+     unsetenv( "WINELOADERNOEXEC" );
+ 
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index c8ca97d..a203b83 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -296,6 +296,7 @@ extern NTSTATUS system_time_precise( void *args );
+ extern void *anon_mmap_fixed( void *start, size_t size, int prot, int flags );
+ extern void *anon_mmap_alloc( size_t size, int prot );
+ extern void virtual_init(void);
++extern void notify_pe_module_loaded( void *start, void *end );
+ extern ULONG_PTR get_system_affinity_mask(void);
+ extern UINT_PTR get_host_page_size(void);
+ extern void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 );
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index db820a8..b1ceac4 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -3267,6 +3267,15 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+ #endif
+     status = STATUS_SUCCESS;
+ 
++    {
++        /* tell D3DMetal about native (non-"Wine builtin DLL") Windows code */
++        static const char builtin_signature[] = "Wine builtin DLL";
++        char *signature = (char *)((IMAGE_DOS_HEADER *)ptr + 1);
++        if ((char *)nt - signature < sizeof(builtin_signature) ||
++            memcmp( signature, builtin_signature, sizeof(builtin_signature) ))
++            notify_pe_module_loaded( ptr, ptr + total_size );
++    }
++
+ done:
+     free( sections );
+     return status;

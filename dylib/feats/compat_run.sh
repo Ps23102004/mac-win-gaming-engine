@@ -44,6 +44,26 @@ fi
 # Many newer games refuse to start without AVX; Rosetta can advertise it. The
 # per-game toggle writes 0 to turn it off.
 export ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}"
+np_early_app="${STEAM_COMPAT_APP_ID:-${SteamAppId:-}}"
+case "$np_early_app" in ''|0|*[!0-9]*) np_early_app=$(basename "${STEAM_COMPAT_DATA_PATH:-0}") ;; esac
+case "$np_early_app" in ''|*[!0-9]*) np_early_app=0 ;; esac
+# Per-game profiles: KEY=VALUE lines in profiles/<appid>.env, then profiles/default.env.
+# A value already in the environment (Steam launch options) wins over the profile.
+apply_profile() {
+  [ -r "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key=${line%%=*}; val=${line#*=}
+    case "$key" in *[!A-Za-z0-9_]*|'') continue ;; esac
+    eval "cur=\${$key:-}"
+    # shellcheck disable=SC2154 # eval assigns cur on the line above
+    [ -n "$cur" ] && continue
+    export "$key=$val"
+    echo "profile: $key=$val (${1##*/})" >> "${log:-/dev/null}" 2>&1 || true
+  done < "$1"
+}
+apply_profile "$np_support/profiles/$np_early_app.env"
+apply_profile "$np_support/profiles/default.env"
 # Free WineHQ engine: DXMT by default. The Graphics setting "D3DMetal" switches to
 # the user-imported D3DMetal variant, when it has been built. Apple's files live only
 # in that private runner copy, never in the app or any download.
@@ -125,23 +145,6 @@ case "$app_id" in ''|0) app_id="$SteamAppId" ;; esac
 case "$app_id" in ''|0) app_id=$(basename "$STEAM_COMPAT_DATA_PATH" 2>/dev/null) ;; esac
 case "$app_id" in ''|*[!0-9]*) app_id=0 ;; esac
 
-# Per-game profiles: KEY=VALUE lines in profiles/<appid>.env, then profiles/default.env.
-# A value already in the environment (Steam launch options) wins over the profile.
-apply_profile() {
-  [ -r "$1" ] || return 0
-  while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in ''|'#'*) continue ;; esac
-    key=${line%%=*}; val=${line#*=}
-    case "$key" in *[!A-Za-z0-9_]*|'') continue ;; esac
-    eval "cur=\${$key:-}"
-    # shellcheck disable=SC2154 # eval assigns cur on the line above
-    [ -n "$cur" ] && continue
-    export "$key=$val"
-    echo "profile: $key=$val (${1##*/})" >> "$log" 2>&1 || true
-  done < "$1"
-}
-apply_profile "$np_support/profiles/$app_id.env"
-apply_profile "$np_support/profiles/default.env"
 echo "app_id=$app_id (STEAM_COMPAT_APP_ID=$STEAM_COMPAT_APP_ID)" >> "$log" 2>&1 || true
 
 # Steam does not set SteamAppId or SteamGameId for helpers like the install-script
