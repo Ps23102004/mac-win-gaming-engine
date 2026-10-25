@@ -83,6 +83,27 @@ case "$np_build" in winehq-*)
   fi ;;
 esac
 
+# Per-game engine: a profile may name another installed runner (for example
+# CodeWeavers' Wine built from source with the user's D3DMetal). np_build follows it,
+# so the prefix record and template are per engine.
+if [ -n "${NOTPROTON_ENGINE:-}" ]; then
+  case "$NOTPROTON_ENGINE" in
+    *[!A-Za-z0-9.-]*) echo "=== ignoring invalid NOTPROTON_ENGINE ===" >> "${log:-/dev/null}" 2>&1 || true ;;
+    *)
+      if [ -x "$np_support/runners/crossover-$NOTPROTON_ENGINE/CrossOver/lib/wine/x86_64-unix/wine" ]; then
+        np_build="$NOTPROTON_ENGINE"
+        CX_ROOT="$np_support/runners/crossover-$np_build/CrossOver"; export CX_ROOT
+        np_display="$np_display ($np_build)"
+        np_backend=engine
+        if [ -f "$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib" ]; then
+          export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib"
+        fi
+        # Bundled x86_64 host libraries (GnuTLS for HTTPS, FreeType, SDL2 for controllers).
+        [ -d "$CX_ROOT/lib/x64deps" ] && export DYLD_FALLBACK_LIBRARY_PATH="$CX_ROOT/lib/x64deps"
+      fi ;;
+  esac
+fi
+
 wine_unix="$CX_ROOT/lib/wine/aarch64-unix"
 WINELOADER="$wine_unix/wine.app/Contents/MacOS/wine"
 WINESERVER="$CX_ROOT/bin/wineserver-arm64"
@@ -559,8 +580,12 @@ in_template_env() {
     LANG="${LANG:-}" LC_ALL="${LC_ALL:-}" \
     PATH="$CX_ROOT/bin:/usr/bin:/bin:/usr/sbin:/sbin" CX_ROOT="$CX_ROOT" CX_HOME="$CX_HOME" \
     WINEDLLPATH="$CX_ROOT/lib/wine/x86_64-windows:$wine_unix" \
-    WINELOADER="$WINELOADER" WINESERVER="$WINESERVER" WINEPREFIX="$prefix" "$@"
+    WINELOADER="$WINELOADER" WINESERVER="$WINESERVER" WINEPREFIX="$prefix" \
+    WINEDLLOVERRIDES="$np_template_overrides" "$@"
 }
+# Engines built from source carry no Wine Mono/Gecko; their installer prompt opens
+# off-screen and stalls the template build. Games don't need them.
+case "$np_build" in cxwine-*) np_template_overrides="mscoree,mshtml=" ;; *) np_template_overrides="" ;; esac
 
 seed_scratch=""
 seed_building=0
@@ -1148,6 +1173,17 @@ if [ "$np_backend" = d3dmetal ]; then
   ovr="nvapi64,nvngx=$nv;"
 fi
 export WINEDLLOVERRIDES="${ovr:-}${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"
+# NOTPROTON_PAD=native (default): PlayStation pads reach the game as raw HID, which games
+# built on Sony's libScePad (God of War, Spider-Man) drive directly. NOTPROTON_PAD=xinput: the
+# SDL bus maps every pad to an Xbox-style XInput controller instead (games with XInput only).
+# One device per pad: native = raw HID only (SDL off), xinput = SDL-mapped Xbox pad only (raw off).
+case "${NOTPROTON_PAD:-native}" in
+  xinput) pad_hidraw=1; pad_sdl=1 ;;
+  *) pad_hidraw=0; pad_sdl=0 ;;
+esac
+without_lock_fds "$WINELOADER" reg add 'HKLM\System\CurrentControlSet\Services\winebus' /v DisableHidraw /t REG_DWORD /d "$pad_hidraw" /f >/dev/null 2>&1 || true
+without_lock_fds "$WINELOADER" reg add 'HKLM\System\CurrentControlSet\Services\winebus' /v 'Enable SDL' /t REG_DWORD /d "$pad_sdl" /f >/dev/null 2>&1 || true
+echo "pad: NOTPROTON_PAD=${NOTPROTON_PAD:-native} (DisableHidraw=$pad_hidraw, Enable SDL=$pad_sdl)" >> "$log" 2>&1 || true
   native_client="$STEAM_COMPAT_CLIENT_INSTALL_PATH"
   if [ -z "$native_client" ]; then
     native_client="$HOME/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS"
